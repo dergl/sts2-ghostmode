@@ -35,7 +35,8 @@ namespace GhostMode.GhostModeCode.Testing;
 // Fight 2 (elite): death prevention, an extra turn and a forced turn end.
 // Fight 3: Reclaim, Heirloom, Ancestral Wisdom and Echo, with the card choice clicked.
 // Fight 4: the fight ends while a ghost is still choosing (the end of fight 3).
-// Fight 5 (boss): everyone goes down, which has to end the run.
+// Fight 5: the first of two final bosses, with the normal rules.
+// Fight 6: the second one, with one card per turn. Then everyone goes down, which has to end the run.
 //
 // Every window runs the same script. Whoever changes something that others are checking first calls
 // Wait(), so the other windows have looked by then.
@@ -64,6 +65,7 @@ public static class SelfTest
             await CardsAndPrice();
             await PreventionAndTurns();
             await CardsWithChoices();
+            await FirstOfTwoBosses();
             await EveryoneDown();
             Log("PASSED");
         }
@@ -454,13 +456,57 @@ public static class SelfTest
             { ButtonIndex = MouseButton.Left, Pressed = false, Position = at, GlobalPosition = at }, true);
     }
 
+    private static async Task FirstOfTwoBosses()
+    {
+        await As(_host, "ghostdebug twobosses", "ghostdebug cards PALE_VEIL,BLESSING,ECHO", "ghostdebug maxhp 200");
+        await As(_a, "ghostdebug maxhp 200");
+        await As(_b, "ghostdebug maxhp 200");
+        await Until("setup", () => _a.Creature.MaxHp == 200 && _b.Creature.MaxHp == 200 && _host.Creature.MaxHp == 200);
+        await Wait();
+        await As(_host, "act 3");
+        var run = _me.RunState;
+        await Until("act 3 with two bosses", () => run.CurrentActIndex == 2 && run.Map.SecondBossMapPoint != null);
+        await Seconds(10);
+
+        await As(_host, "ghostdebug boss first");
+        await Round(1);
+        await As(_a, "die");
+        await Until("A is a ghost", () => _a.Creature.IsDead && Hand(_a).Count == 3);
+        if (_me == _host || _me == _b) await EndTurn();
+        await Round(2);
+        Expect(!GhostState.IsLastFight(_a), "the first of two final bosses isn't the last fight");
+        await Wait();
+        if (_me == _a)
+        {
+            await UseCard<PaleVeil>(_a, _host.Creature);
+            await UseCard<Blessing>(_a, _host.Creature);
+        }
+        await Until("two cards used", () => Hand(_a).Count == 1);
+        await Seconds(3);
+        Expect(GhostState.RiskOf(_a) == 75 && GhostState.CanUseCards(_a),
+            "normal rules there: two cards in a turn, 75% risk");
+        await Wait();
+        for (var i = 0; i < 4 && CombatManager.Instance.IsInProgress; i++)
+        {
+            await As(_host, "kill all");
+            await Seconds(5);
+        }
+        await Until("fight over", () => !CombatManager.Instance.IsInProgress);
+        await Seconds(8);
+        // A was revived with 1 HP and has to live through the start of the next fight.
+        await As(_host, "ghostdebug cards random");
+        await As(_a, "ghostdebug maxhp 200");
+        await Until("A healed", () => _a.Creature.CurrentHp == 200);
+        await Seconds(3);
+    }
+
     private static async Task EveryoneDown()
     {
         await Wait();
         await As(_b, "ghostdebug maxhp 1");
         await Until("B nearly dead", () => _b.Creature.MaxHp == 1);
         await Wait();
-        await As(_host, "fight AEONGLASS_BOSS");
+        await As(_host, "ghostdebug boss second");
         await Round(1);
         await As(_b, "card BLOODLETTING");
         await Until("B holds Bloodletting", () => _b.PlayerCombatState!.Hand.Cards.Any(c => c is Bloodletting));
@@ -472,6 +518,31 @@ public static class SelfTest
         Expect(_b.PlayerCombatState!.Hand.Cards.SequenceEqual(Hand(_b)),
             "B went down in the middle of their own card and still holds the ghost cards");
         Screenshot("boss-ghost");
+
+        // One card per turn here, and no price.
+        Expect(GhostState.IsLastFight(_b), "the second boss is the last fight");
+        await Wait();
+        if (_me == _a || _me == _host) await EndTurn();
+        await Round(2);
+        var usable = Hand(_b).Where(c => c is not (Reclaim or Heirloom)).Take(2).ToList();
+        Creature TargetOf(GhostCard card) => card.TargetType == TargetType.AnyEnemy ? Enemy() : _host.Creature;
+        await Wait();
+        if (_me == _b)
+        {
+            await UseCard(_b, usable[0], TargetOf(usable[0]));
+            await TryUseCard(usable[1], TargetOf(usable[1]));
+            Screenshot("last-fight");
+        }
+        await Seconds(10);
+        Expect(Hand(_b).Count == 4 && !GhostState.CanUseCards(_b), "a second card in the same turn isn't possible");
+        Expect(GhostState.RiskOf(_b) == 0, "no risk in the last fight");
+        await Wait();
+        await EndTurn();
+        await Round(3);
+        await Wait();
+        if (_me == _b) await UseCard(_b, usable[1], TargetOf(usable[1]));
+        await Until("second card used", () => Hand(_b).Count == 3);
+        Expect(true, "the next turn allows one card again");
         await Wait();
         await As(_host, "die");
         await Until("host is a ghost", () => _host.Creature.IsDead && Hand(_host).Count > 0);
@@ -568,9 +639,16 @@ public static class SelfTest
     {
         var hand = NCombatRoom.Instance!.Ui.Hand;
         await Until($"{card.Id.Entry} in hand", () => hand.GetCardHolder(card) != null && !hand.InCardPlay);
-        hand.StartCardPlay((NHandCardHolder)hand.GetCardHolder(card)!, false);
-        await Seconds(0.5);
-        hand._currentCardPlay!.TryPlayCard(target);
+        // A real mouse over the window can drop the card again, so it is picked up until that works.
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            await Until($"{card.Id.Entry} free to pick up", () => !hand.InCardPlay);
+            hand.StartCardPlay((NHandCardHolder)hand.GetCardHolder(card)!, false);
+            await Seconds(0.5);
+            if (hand._currentCardPlay is not { } play || !GodotObject.IsInstanceValid(play)) continue;
+            play.TryPlayCard(target);
+            break;
+        }
         if (NTargetManager.Instance.IsInSelection) NTargetManager.Instance.FinishTargeting(true);
         await Until($"{card.Id.Entry} used", () => !Hand(ghost).Contains(card));
         await Seconds(1);

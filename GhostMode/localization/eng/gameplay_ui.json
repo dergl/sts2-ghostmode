@@ -1,5 +1,7 @@
 {
   "GHOSTMODE_CARD_TYPE": "Ghost",
+  "GHOSTMODE_LAST_FIGHT": "Last fight: one card per turn",
+  "GHOSTMODE_LAST_FIGHT_USED": "Last fight: your next card is next turn",
   "GHOSTMODE_CHOOSE_RECLAIM": "Choose a card for them to take back",
   "GHOSTMODE_CHOOSE_HEIRLOOM": "Choose a card to pass on",
   "GHOSTMODE_EMPTY_DISCARD": "{Player}'s discard pile is empty",

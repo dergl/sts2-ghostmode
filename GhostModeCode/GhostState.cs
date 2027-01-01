@@ -46,13 +46,25 @@ public static class GhostState
     public static int RiskOf(Player player) => All.TryGetValue(player, out var ghost) ? ghost.Risk : 0;
 
     // What the next card would add to it.
-    public static int NextRiskOf(Player player)
-    {
-        if (!All.TryGetValue(player, out var ghost)) return 0;
+    public static int NextRiskOf(Player player) =>
+        All.ContainsKey(player) && !IsLastFight(player) ? RiskStep * (UsedThisRound(player) + 1) : 0;
 
-        var usedThisRound = ghost.UsedInRound == player.Creature.CombatState?.RoundNumber ? ghost.UsedThatRound : 0;
-        return RiskStep * (usedThisRound + 1);
+    // The run's final boss fight (the second one, if there are two at the end). No price would mean
+    // anything after it, so a ghost gets one card per turn there instead.
+    public static bool IsLastFight(Player player)
+    {
+        var run = player.RunState;
+        var last = run.Map.SecondBossMapPoint ?? run.Map.BossMapPoint;
+        return run.CurrentRoom is CombatRoom { RoomType: RoomType.Boss }
+            && run.CurrentActIndex == run.Acts.Count - 1 && run.CurrentMapCoord == last.coord;
     }
+
+    public static bool HasUsedCardThisTurn(Player player) => UsedThisRound(player) > 0;
+
+    private static int UsedThisRound(Player player) =>
+        All.TryGetValue(player, out var ghost) && ghost.UsedInRound == player.Creature.CombatState?.RoundNumber
+            ? ghost.UsedThatRound
+            : 0;
 
     // Whether this player has turns as a ghost right now, so the team waits for them to end it.
     // That starts with the turn after they went down, and stops once their cards are gone.
@@ -69,7 +81,8 @@ public static class GhostState
     }
 
     public static bool CanUseCards(Player player) =>
-        TakesPart(player) && HandOf(player).Count > 0 && !CombatManager.Instance.IsPlayerReadyToEndTurn(player);
+        TakesPart(player) && HandOf(player).Count > 0 && !CombatManager.Instance.IsPlayerReadyToEndTurn(player)
+        && !(IsLastFight(player) && HasUsedCardThisTurn(player));
 
     // Called whenever a player goes down.
     public static void Deal(Player player)

@@ -7,7 +7,8 @@ using MegaCrit.Sts2.Core.Nodes.Rooms;
 
 namespace GhostMode.GhostModeCode;
 
-// Above your hand while you are a ghost: what it has cost so far and what the next card adds.
+// Above your hand while you are a ghost: what it has cost so far and what the next card adds. In the
+// run's last fight, the limit of one card per turn instead.
 public static class GhostPriceLabel
 {
     private const string NodeName = "GhostPrice";
@@ -35,6 +36,13 @@ public static class GhostPriceLabel
     // Without a relic to lose it's about max HP.
     private static string Text(Player me)
     {
+        if (GhostState.IsLastFight(me))
+        {
+            if (GhostState.HandOf(me).Count == 0) return "";
+            var limit = GhostState.HasUsedCardThisTurn(me) ? "GHOSTMODE_LAST_FIGHT_USED" : "GHOSTMODE_LAST_FIGHT";
+            return new LocString("gameplay_ui", limit).GetFormattedText();
+        }
+
         var key = GhostPrice.AtStake(me).Any() ? "GHOSTMODE_RISK_RELIC"
             : me.Creature.MaxHp > 1 ? "GHOSTMODE_RISK_HP"
             : "GHOSTMODE_RISK_NONE";

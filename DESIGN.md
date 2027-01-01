@@ -22,6 +22,9 @@
 - A hit with nothing destroyable costs 5 max HP instead. Max HP never goes below 1.
 - The roll happens before the game saves, so quitting afterwards can't undo it. Quitting during a
   fight goes back to before the fight, like everything else.
+- The run's last boss fight has no price, since there is nothing left to lose: a ghost can use one
+  card per turn there instead. With two bosses at the end, only the second one counts; the first has
+  the normal rules.
 
 ## Cards
 Values are for act 1 / 2 / 3. Ghost cards show the type "Ghost" (internally Status) and skip the
