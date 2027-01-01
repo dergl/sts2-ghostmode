@@ -1,0 +1,132 @@
+﻿# Opens two game windows (host and client) on this PC to test multiplayer alone.
+#
+# It builds GhostMode from this folder first and removes that copy from the game's mods folder afterwards,
+# so it doesn't stay next to the Steam Workshop version.
+#
+# Both run without Steam, so they use throwaway save folders (%APPDATA%\SlayTheSpire2\default\1 and \1000)
+# and your real saves aren't touched. Without Steam the game can't load Workshop mods, so the others are
+# copied into the game's mods folder for the test and removed afterwards.
+#
+#   .\mp-test.ps1            GhostMode only
+#   .\mp-test.ps1 -AllMods   GhostMode + every Workshop mod you have enabled
+#   .\mp-test.ps1 -SelfTest  Both windows play one fight by themselves. Don't touch them.
+#                            Screenshots and logs end up in .godot\selftest.
+#
+# Uses the game's undocumented developer switches, so a game update may break it.
+param([switch]$AllMods, [switch]$SelfTest)
+
+$ErrorActionPreference = "Stop"
+Set-Location $PSScriptRoot
+if (Get-Process SlayTheSpire2 -ErrorAction SilentlyContinue) { throw "Close the game first." }
+# Terminals opened before .NET was installed don't have it on the PATH yet
+if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) { $env:PATH += ";$env:ProgramFiles\dotnet" }
+
+$modsDir = [IO.Path]::GetFullPath((dotnet msbuild GhostMode.csproj -getProperty:ModsPath))
+$gameDir = Split-Path $modsDir.TrimEnd('\')
+$workshop = [IO.Path]::GetFullPath("$gameDir\..\..\workshop\content\2868840")
+$userDir = "$env:APPDATA\SlayTheSpire2"
+$tempMods = Join-Path $modsDir "_mptest"
+$localMod = Join-Path $modsDir "GhostMode"
+$testOut = Join-Path $PSScriptRoot ".godot\selftest"
+
+$steamAccount = Get-ChildItem "$userDir\steam" -Directory |
+    Sort-Object { (Get-Item "$($_.FullName)\settings.save").LastWriteTime } -Descending |
+    Select-Object -First 1
+$settings = Get-Content "$($steamAccount.FullName)\settings.save" -Raw -Encoding UTF8 | ConvertFrom-Json
+
+# Which Workshop mods to copy
+$wanted = @()
+if ($AllMods) {
+    $wanted = @($settings.mod_settings.mod_list |
+        Where-Object { $_.is_enabled -and $_.source -eq "steam_workshop" } | ForEach-Object { $_.id })
+}
+
+# Prepare the two test accounts once: windowed side by side, mods accepted, your unlocks copied over.
+$windows = @{ 1 = 0; 1000 = 960 }
+foreach ($id in $windows.Keys) {
+    $account = "$userDir\default\$id"
+    if (Test-Path "$account\settings.save") { continue }
+    New-Item -ItemType Directory -Force "$account\modded\profile1\saves" | Out-Null
+
+    $copy = $settings | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+    $copy.fullscreen = $false
+    $copy.window_size = @{ X = 960; Y = 540 }
+    $copy.window_position = @{ X = $windows[$id]; Y = 60 }
+    [IO.File]::WriteAllText("$account\settings.save", ($copy | ConvertTo-Json -Depth 20))
+
+    foreach ($file in "progress.save", "prefs.save") {
+        $source = "$($steamAccount.FullName)\modded\profile1\saves\$file"
+        if (Test-Path $source) { Copy-Item $source "$account\modded\profile1\saves\$file" }
+    }
+}
+
+function Remove-TestMods {
+    foreach ($dir in $tempMods, $localMod) { if (Test-Path $dir) { Remove-Item $dir -Recurse -Force } }
+}
+
+function Start-Game($name, $arguments) {
+    $log = "$userDir\logs\mp-$name.log"
+    Remove-Item $log -ErrorAction SilentlyContinue
+    if ($SelfTest) { $arguments += @("--ghosttest", "`"$testOut`"") }
+    Start-Process "$gameDir\SlayTheSpire2.exe" -WorkingDirectory $gameDir -PassThru `
+        -ArgumentList (@("--force-steam", "off", "--log-file", "`"$log`"") + $arguments)
+}
+
+# Starting without old files also shows a failed asset export, which only warns
+Remove-TestMods
+if ($SelfTest) {
+    if (Test-Path $testOut) { Remove-Item $testOut -Recurse -Force }
+    New-Item -ItemType Directory -Force $testOut | Out-Null
+}
+try {
+    dotnet publish GhostMode.csproj "-p:SelfTest=$($SelfTest.ToString().ToLower())"
+    if ($LASTEXITCODE -ne 0) { throw "Build failed." }
+    if (-not (Test-Path "$localMod\GhostMode.pck")) { throw "Asset export failed: no GhostMode.pck." }
+
+    $copied = @()
+    foreach ($manifest in Get-ChildItem $workshop -Recurse -Filter *.json) {
+        try { $id = (Get-Content $manifest.FullName -Raw -Encoding UTF8 | ConvertFrom-Json).id } catch { continue }
+        # GhostMode itself is the local build, a second copy would be a duplicate
+        if ($id -ne "GhostMode" -and $wanted -contains $id -and $copied -notcontains $id) {
+            New-Item -ItemType Directory -Force "$tempMods\$id" | Out-Null
+            Copy-Item "$($manifest.DirectoryName)\*" "$tempMods\$id" -Recurse
+            $copied += $id
+        }
+    }
+    Write-Host "Test mods: GhostMode, $($copied -join ', ')"
+
+    $hostGame = Start-Game "host" @("--fastmp", "host_standard")
+    if ($SelfTest) {
+        $deadline = (Get-Date).AddMinutes(3)
+        $hostLog = "$userDir\logs\mp-host.log"
+        while (-not ((Test-Path $hostLog) -and (Select-String $hostLog -Pattern "ghosttest\] host: in the lobby" -Quiet))) {
+            if ($hostGame.HasExited -or (Get-Date) -gt $deadline) {
+                if (-not $hostGame.HasExited) { $hostGame.Kill() }
+                throw "The host never reached the lobby."
+            }
+            Start-Sleep 1
+        }
+    }
+    else {
+        Read-Host "Wait until the HOST window shows the character select, then press Enter here" | Out-Null
+    }
+    $clientGame = Start-Game "client" @("--fastmp", "join", "--clientId", "1000")
+
+    if ($SelfTest) {
+        # Only the two windows started here are closed if the test hangs.
+        foreach ($game in $hostGame, $clientGame) {
+            if (-not $game.WaitForExit(300000)) { $game.Kill(); Write-Host "A game window hung and was closed." }
+        }
+        Copy-Item "$userDir\logs\mp-host.log", "$userDir\logs\mp-client.log" $testOut
+        Select-String "$testOut\mp-*.log" -Pattern "ghosttest\]|\[ERROR\]|diverg" | ForEach-Object { "$($_.Filename): $($_.Line)" }
+    }
+    else {
+        Write-Host "Close both game windows when you're done."
+        $hostGame.WaitForExit()
+        $clientGame.WaitForExit()
+    }
+}
+finally {
+    Remove-TestMods
+    Write-Host "Test copies removed from the mods folder."
+}

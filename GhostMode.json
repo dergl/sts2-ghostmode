@@ -1,0 +1,12 @@
+{
+  "id": "GhostMode",
+  "name": "Ghost Mode",
+  "author": "dergl",
+  "description": "Downed co-op players stay in the fight as ghosts and can help their team with ghost cards.\nEarly prototype: a ghost gets one Pale Veil that gives an ally Block.",
+  "version": "v0.1.0",
+  "min_game_version": "0.115.0",
+  "has_pck": true,
+  "has_dll": true,
+  "dependencies": [],
+  "affects_gameplay": true
+}
