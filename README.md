@@ -10,7 +10,8 @@ Run in PowerShell inside this folder, with the game closed.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\mp-test.ps1            # two windows, you play
-powershell -ExecutionPolicy Bypass -File .\mp-test.ps1 -SelfTest  # two windows play by themselves
+powershell -ExecutionPolicy Bypass -File .\mp-test.ps1 -Players 3 # three windows
+powershell -ExecutionPolicy Bypass -File .\mp-test.ps1 -SelfTest  # three windows play by themselves
 powershell -ExecutionPolicy Bypass -File .\mp-test.ps1 -AllMods   # plus your Workshop mods
 ```
 

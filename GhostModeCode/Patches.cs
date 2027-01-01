@@ -1,10 +1,12 @@
 using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Cards;
+using MegaCrit.Sts2.Core.Nodes.Combat;
 using GhostMode.GhostModeCode.Cards;
 
 namespace GhostMode.GhostModeCode;
@@ -19,6 +21,43 @@ public static class DeathPatch
         if (player.RunState.Players.All(p => p.Creature.IsDead)) return; // the run is lost
 
         GhostState.Deal(player);
+    }
+}
+
+// The game ends the turn of everyone who is down by itself. Not for a ghost who still has cards to use:
+// the team waits until they press End Turn. (Going down during your own turn still ends that one.)
+[HarmonyPatch(typeof(CombatManager), nameof(CombatManager.SetReadyToEndTurn))]
+public static class GhostTurnPatch
+{
+    // canBackOut is false when the game ends a turn, true when the player pressed the button.
+    private static bool Prefix(Player player, bool canBackOut) => canBackOut || !GhostState.TakesPart(player);
+}
+
+[HarmonyPatch(typeof(CombatManager), nameof(CombatManager.CanUnEndTurn))]
+public static class GhostUndoEndTurnPatch
+{
+    private static void Postfix(Player player, ref bool __result)
+    {
+        if (GhostState.TakesPart(player)) __result = true;
+    }
+}
+
+[HarmonyPatch(typeof(NEndTurnButton), nameof(NEndTurnButton.PlayerCanTakeAction))]
+public static class GhostEndTurnButtonPatch
+{
+    private static void Postfix(Player player, ref bool __result)
+    {
+        if (GhostState.TakesPart(player)) __result = true;
+    }
+}
+
+// Keeps the button from glowing as if there was nothing left to do while the ghost holds cards.
+[HarmonyPatch(typeof(NEndTurnButton), nameof(NEndTurnButton.HasPlayableCard))]
+public static class GhostButtonGlowPatch
+{
+    private static void Postfix(ref bool __result)
+    {
+        if (GhostState.Ghosts.Any(p => LocalContext.IsMe(p) && GhostState.CanUseCards(p))) __result = true;
     }
 }
 

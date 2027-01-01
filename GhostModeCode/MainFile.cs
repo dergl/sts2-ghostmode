@@ -24,6 +24,12 @@ public partial class MainFile : Node
         CombatManager.Instance.CombatWon += _ => GhostState.Clear();
         GhostState.Changed += GhostHandView.Refresh;
 
+        // The cards are greyed out while they can't be used.
+        CombatManager.Instance.TurnStarted += _ => GhostHandView.UpdateUsable();
+        CombatManager.Instance.PlayerEndedTurn += (_, _) => GhostHandView.UpdateUsable();
+        CombatManager.Instance.PlayerUnendedTurn += _ => GhostHandView.UpdateUsable();
+        CombatManager.Instance.AboutToSwitchToEnemyTurn += _ => GhostHandView.UpdateUsable();
+
 #if GHOSTTEST
         Testing.SelfTest.Start();
 #endif

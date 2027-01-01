@@ -2,6 +2,9 @@
 
 ## Being a ghost
 - Lasts until the fight ends; the game then revives you as usual.
+- From the turn after you go down, you have turns like everyone else: the team waits until you press
+  End Turn (you can undo it). Going down during your own turn still ends that one.
+- A ghost with no cards left doesn't hold up the turn.
 - You get random ghost cards: 3 in normal fights, 4 in elite fights, 5 in boss fights.
 - Each card works once. Allies who already ended their turn can be targeted (they can undo it).
 

@@ -46,6 +46,17 @@ public static class GhostHandView
             var center = new Vector2(ui.Size.X / 2 + (i - (hand.Count - 1) / 2f) * Spacing, ui.Size.Y - 170);
             AddCard(root, me, hand[i], center);
         }
+
+        UpdateUsable();
+    }
+
+    public static void UpdateUsable()
+    {
+        var root = NCombatRoom.Instance?.Ui.GetNodeOrNull<Control>(NodeName);
+        var me = GhostState.Ghosts.FirstOrDefault(p => LocalContext.IsMe(p));
+        if (root == null || me == null) return;
+
+        root.Modulate = GhostState.CanUseCards(me) ? Colors.White : new Color(0.5f, 0.5f, 0.5f);
     }
 
     private static void AddCard(Control root, Player me, GhostCard card, Vector2 center)
@@ -84,10 +95,10 @@ public static class GhostHandView
     public static async Task Aim(Player me, GhostCard card, Vector2 from)
     {
         var targeting = NTargetManager.Instance;
-        if (targeting.IsInSelection) return;
+        if (targeting.IsInSelection || !GhostState.CanUseCards(me)) return;
 
         targeting.StartTargeting(TargetType.AnyAlly, from, TargetMode.ClickMouseToTarget,
-            () => !GhostState.HandOf(me).Contains(card), null);
+            () => !GhostState.CanUseCards(me) || !GhostState.HandOf(me).Contains(card), null);
 
         var target = await targeting.SelectionFinished() switch
         {
@@ -95,7 +106,7 @@ public static class GhostHandView
             NMultiplayerPlayerState state => state.Player,
             _ => null
         };
-        if (target == null || !GhostState.HandOf(me).Contains(card)) return;
+        if (target == null || !GhostState.CanUseCards(me) || !GhostState.HandOf(me).Contains(card)) return;
 
         RunManager.Instance.ActionQueueSynchronizer.RequestEnqueue(
             new PlayGhostCardAction(me, card.Id.Entry, target.NetId));

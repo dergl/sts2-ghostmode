@@ -1,19 +1,21 @@
-﻿# Opens two game windows (host and client) on this PC to test multiplayer alone.
+﻿# Opens two or three game windows (a host and its clients) on this PC to test multiplayer alone.
 #
 # It builds GhostMode from this folder first and removes that copy from the game's mods folder afterwards,
 # so it doesn't stay next to the Steam Workshop version.
 #
-# Both run without Steam, so they use throwaway save folders (%APPDATA%\SlayTheSpire2\default\1 and \1000)
+# All run without Steam, so they use throwaway save folders (%APPDATA%\SlayTheSpire2\default\1, \1000, \1001)
 # and your real saves aren't touched. Without Steam the game can't load Workshop mods, so the others are
 # copied into the game's mods folder for the test and removed afterwards.
 #
 #   .\mp-test.ps1            GhostMode only
+#   .\mp-test.ps1 -Players 3 Three windows instead of two
 #   .\mp-test.ps1 -AllMods   GhostMode + every Workshop mod you have enabled
-#   .\mp-test.ps1 -SelfTest  Both windows play one fight by themselves. Don't touch them.
+#   .\mp-test.ps1 -SelfTest  Three windows play by themselves. Don't touch them.
 #                            Screenshots and logs end up in .godot\selftest.
 #
 # Uses the game's undocumented developer switches, so a game update may break it.
-param([switch]$AllMods, [switch]$SelfTest)
+param([switch]$AllMods, [switch]$SelfTest, [ValidateSet(2, 3)][int]$Players = 2)
+if ($SelfTest) { $Players = 3 }
 
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
@@ -41,8 +43,8 @@ if ($AllMods) {
         Where-Object { $_.is_enabled -and $_.source -eq "steam_workshop" } | ForEach-Object { $_.id })
 }
 
-# Prepare the two test accounts once: windowed side by side, mods accepted, your unlocks copied over.
-$windows = @{ 1 = 0; 1000 = 960 }
+# Prepare the test accounts once: windowed, mods accepted, your unlocks copied over.
+$windows = @{ 1 = @(0, 60); 1000 = @(960, 60); 1001 = @(480, 520) }
 foreach ($id in $windows.Keys) {
     $account = "$userDir\default\$id"
     if (Test-Path "$account\settings.save") { continue }
@@ -51,7 +53,7 @@ foreach ($id in $windows.Keys) {
     $copy = $settings | ConvertTo-Json -Depth 20 | ConvertFrom-Json
     $copy.fullscreen = $false
     $copy.window_size = @{ X = 960; Y = 540 }
-    $copy.window_position = @{ X = $windows[$id]; Y = 60 }
+    $copy.window_position = @{ X = $windows[$id][0]; Y = $windows[$id][1] }
     [IO.File]::WriteAllText("$account\settings.save", ($copy | ConvertTo-Json -Depth 20))
 
     foreach ($file in "progress.save", "prefs.save") {
@@ -75,8 +77,8 @@ function Start-Game($name, $arguments) {
 # Starting without old files also shows a failed asset export, which only warns
 Remove-TestMods
 if ($SelfTest) {
-    if (Test-Path $testOut) { Remove-Item $testOut -Recurse -Force }
     New-Item -ItemType Directory -Force $testOut | Out-Null
+    Remove-Item "$testOut\*" -Recurse -Force
 }
 try {
     dotnet publish GhostMode.csproj "-p:SelfTest=$($SelfTest.ToString().ToLower())"
@@ -110,20 +112,27 @@ try {
     else {
         Read-Host "Wait until the HOST window shows the character select, then press Enter here" | Out-Null
     }
-    $clientGame = Start-Game "client" @("--fastmp", "join", "--clientId", "1000")
+
+    $games = @($hostGame)
+    foreach ($number in 1..($Players - 1)) {
+        $name = if ($number -eq 1) { "client" } else { "client$number" }
+        $games += Start-Game $name @("--fastmp", "join", "--clientId", "$(999 + $number)")
+        Start-Sleep 3
+    }
 
     if ($SelfTest) {
-        # Only the two windows started here are closed if the test hangs.
-        foreach ($game in $hostGame, $clientGame) {
-            if (-not $game.WaitForExit(300000)) { $game.Kill(); Write-Host "A game window hung and was closed." }
+        # Only the windows started here are closed if the test hangs.
+        $deadline = (Get-Date).AddMinutes(6)
+        foreach ($game in $games) {
+            $left = [Math]::Max(0, ($deadline - (Get-Date)).TotalMilliseconds)
+            if (-not $game.WaitForExit([int]$left)) { $game.Kill(); Write-Host "A game window hung and was closed." }
         }
-        Copy-Item "$userDir\logs\mp-host.log", "$userDir\logs\mp-client.log" $testOut
+        Copy-Item "$userDir\logs\mp-host.log", "$userDir\logs\mp-client*.log" $testOut
         Select-String "$testOut\mp-*.log" -Pattern "ghosttest\]|\[ERROR\]|diverg" | ForEach-Object { "$($_.Filename): $($_.Line)" }
     }
     else {
-        Write-Host "Close both game windows when you're done."
-        $hostGame.WaitForExit()
-        $clientGame.WaitForExit()
+        Write-Host "Close all game windows when you're done."
+        $games | ForEach-Object { $_.WaitForExit() }
     }
 }
 finally {

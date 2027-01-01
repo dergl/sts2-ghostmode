@@ -17,8 +17,8 @@ public class PlayGhostCardAction(Player ghost, string cardEntry, ulong targetId)
     {
         var target = ghost.RunState.GetPlayer(targetId);
 
-        // Checked again here: the ally may have gone down since the ghost chose them.
-        var card = target is { Creature.IsDead: false } && ghost.Creature.IsDead
+        // Checked again here: the ally may have gone down, or the ghost may have ended their turn.
+        var card = target is { Creature.IsDead: false } && GhostState.CanUseCards(ghost)
             ? GhostState.Take(ghost, cardEntry)
             : null;
         if (card == null)
