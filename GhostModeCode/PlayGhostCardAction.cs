@@ -7,6 +7,8 @@ using MegaCrit.Sts2.Core.GameActions;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
+using MegaCrit.Sts2.Core.Platform;
+using MegaCrit.Sts2.Core.Runs;
 using GhostMode.GhostModeCode.Cards;
 
 namespace GhostMode.GhostModeCode;
@@ -23,14 +25,18 @@ public class PlayGhostCardAction(Player ghost, string cardEntry, uint targetId) 
         // Checked again here: the target may have died, or the ghost may have ended their turn.
         var target = ghost.Creature.CombatState?.GetCreature(targetId);
         var held = GhostState.HandOf(ghost).FirstOrDefault(c => c.Id.Entry == cardEntry);
-        var card = held != null && IsTarget(held, target) && GhostState.CanUseCards(ghost)
-            ? GhostState.Take(ghost, cardEntry)
-            : null;
+        var usable = held != null && IsTarget(held, target) && GhostState.CanUseCards(ghost);
+        var problem = usable ? held!.Problem(target!) : null;
+        var card = usable && problem == null ? GhostState.Take(ghost, cardEntry) : null;
         // Nothing happens. (Not Cancel(), which the game reports as an error once an action runs.)
         if (card == null)
         {
             // Back into the hand of whoever tried.
-            if (held != null && LocalContext.IsMe(ghost)) NCombatRoom.Instance?.Ui.Hand.TryCancelCardPlay(held);
+            if (held != null && LocalContext.IsMe(ghost))
+            {
+                NCombatRoom.Instance?.Ui.Hand.TryCancelCardPlay(held);
+                if (problem != null) GhostNotice.Show(problem, Name(target!.Player!));
+            }
             return;
         }
 
@@ -39,6 +45,9 @@ public class PlayGhostCardAction(Player ghost, string cardEntry, uint targetId) 
         MainFile.Logger.Info($"{ghost.NetId} uses {cardEntry} on {targetId}, risk {GhostState.RiskOf(ghost)}%");
         await card.Resolve(new GameActionPlayerChoiceContext(this), target!);
     }
+
+    private static string Name(Player player) =>
+        PlatformUtil.GetPlayerNameRaw(RunManager.Instance.NetService.Platform, player.NetId);
 
     private static bool IsTarget(GhostCard card, Creature? creature) =>
         creature is { IsDead: false } &&

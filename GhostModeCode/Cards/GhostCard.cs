@@ -1,8 +1,15 @@
+using Godot;
+using MegaCrit.Sts2.Core.CardSelection;
+using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.CardPools;
+using MegaCrit.Sts2.Core.Nodes.Screens.CardSelection;
+using MegaCrit.Sts2.Core.Nodes.Screens.Overlays;
 
 namespace GhostMode.GhostModeCode.Cards;
 
@@ -39,9 +46,35 @@ public abstract class GhostCard : CardModel
     {
     }
 
+    // Why the card can't do anything for this target, as a text key, or null. It isn't used up then.
+    public virtual string? Problem(Creature target) => null;
+
     // What the card does, run in every player's game. Anything it applies has no source: the ghost's
     // relics and powers stay out of it.
     public abstract Task Resolve(PlayerChoiceContext choiceContext, Creature target);
+
+    // The card choice on this PC's screen, while a ghost is picking.
+    private static NSimpleCardSelectScreen? _picker;
+
+    // Lets the ghost pick one of these cards. The team can go on playing in the meantime.
+    protected async Task<CardModel?> Pick(PlayerChoiceContext choiceContext, IReadOnlyList<CardModel> cards,
+        string prompt)
+    {
+        var prefs = new CardSelectorPrefs(new LocString("gameplay_ui", prompt), 1);
+        var choice = CardSelectCmd.FromSimpleGrid(choiceContext, cards, Owner, prefs);
+        // The screen is up by now.
+        if (LocalContext.IsMe(Owner)) _picker = NOverlayStack.Instance?.Peek() as NSimpleCardSelectScreen;
+        return (await choice).FirstOrDefault();
+    }
+
+    // When the team wins while the ghost is still picking, the game drops the action but leaves the
+    // screen behind, under the rewards.
+    public static void ClosePicker()
+    {
+        if (_picker != null && GodotObject.IsInstanceValid(_picker) && _picker.IsInsideTree())
+            NOverlayStack.Instance?.Remove(_picker);
+        _picker = null;
+    }
 
     protected static int ForAct(int act, int first, int second, int third) =>
         act <= 0 ? first : act == 1 ? second : third;

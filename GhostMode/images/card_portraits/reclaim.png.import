@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bene75wdm8nn"
-path="res://.godot/imported/recall.png-2a78f71caec6c1eb67628f939d33b18a.ctex"
+uid="uid://conc7a42ho7v8"
+path="res://.godot/imported/reclaim.png-83f95acc9ac840474bc7b691224e6e7e.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://GhostMode/images/card_portraits/recall.png"
-dest_files=["res://.godot/imported/recall.png-2a78f71caec6c1eb67628f939d33b18a.ctex"]
+source_file="res://GhostMode/images/card_portraits/reclaim.png"
+dest_files=["res://.godot/imported/reclaim.png-83f95acc9ac840474bc7b691224e6e7e.ctex"]
 
 [params]
 

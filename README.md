@@ -2,7 +2,7 @@
 
 A Slay the Spire 2 co-op mod: a player who goes down stays in the fight as a ghost and helps the team with ghost cards.
 
-**Status: in development.** A ghost gets a few random cards that help the team once each, and risks a relic for using them. Seven of the eleven cards are done. The rules are in [DESIGN.md](DESIGN.md).
+**Status: in development.** A ghost gets a few random cards that help the team once each, and risks a relic for using them. All eleven cards are done. The rules are in [DESIGN.md](DESIGN.md).
 
 ## Testing
 

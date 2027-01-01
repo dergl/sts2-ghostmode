@@ -1,5 +1,9 @@
 {
   "GHOSTMODE_CARD_TYPE": "Ghost",
+  "GHOSTMODE_CHOOSE_RECLAIM": "Choose a card for them to take back",
+  "GHOSTMODE_CHOOSE_HEIRLOOM": "Choose a card to pass on",
+  "GHOSTMODE_EMPTY_DISCARD": "{Player}'s discard pile is empty",
+  "GHOSTMODE_NO_HEIRLOOM": "You had no cards left to pass on",
   "GHOSTMODE_RISK_RELIC": "Risk of losing a relic: {Risk}%",
   "GHOSTMODE_RISK_HP": "Risk of losing 5 max HP: {Risk}%",
   "GHOSTMODE_RISK_NONE": "Nothing left to lose",

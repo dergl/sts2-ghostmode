@@ -17,8 +17,10 @@ using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.Combat;
+using MegaCrit.Sts2.Core.Nodes.Cards;
 using MegaCrit.Sts2.Core.Nodes.Cards.Holders;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
+using MegaCrit.Sts2.Core.Nodes.Screens.CardSelection;
 using MegaCrit.Sts2.Core.Nodes.Screens.CharacterSelect;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
@@ -31,7 +33,9 @@ namespace GhostMode.GhostModeCode.Testing;
 //
 // Fight 1: two ghosts holding every card. Turns, each card, the price and trading with a ghost.
 // Fight 2 (elite): death prevention, an extra turn and a forced turn end.
-// Fight 3 (boss): everyone goes down, which has to end the run.
+// Fight 3: Reclaim, Heirloom, Ancestral Wisdom and Echo, with the card choice clicked.
+// Fight 4: the fight ends while a ghost is still choosing (the end of fight 3).
+// Fight 5 (boss): everyone goes down, which has to end the run.
 //
 // Every window runs the same script. Whoever changes something that others are checking first calls
 // Wait(), so the other windows have looked by then.
@@ -59,6 +63,7 @@ public static class SelfTest
             await Join();
             await CardsAndPrice();
             await PreventionAndTurns();
+            await CardsWithChoices();
             await EveryoneDown();
             Log("PASSED");
         }
@@ -104,8 +109,9 @@ public static class SelfTest
         // A gets two relics that can be lost and an Ancient one, B can hardly lose any max HP.
         await As(_a, "relic ANCHOR", "relic LANTERN", "relic PAELS_EYE");
         await As(_b, "ghostdebug maxhp 3");
-        await As(_host, "ghostdebug cards all");
-        await Until("setup", () => _a.Relics.Any(r => r is PaelsEye) && _b.Creature.MaxHp == 3 && GhostState.DealEveryCard);
+        await As(_host, "ghostdebug cards PALE_VEIL,LOOMING,COLD_GRASP,RATTLE_CHAINS,BLESSING,WHISPER,LEND_SPIRIT");
+        await Until("setup", () => _a.Relics.Any(r => r is PaelsEye) && _b.Creature.MaxHp == 3
+            && GhostState.DealOnly?.Count == 7);
         await Seconds(3);
         var aMaxHp = _a.Creature.MaxHp;
         var aRelics = _a.Relics.Count;
@@ -299,6 +305,153 @@ public static class SelfTest
         await Until("fight over", () => !CombatManager.Instance.IsInProgress);
         await Seconds(8);
         Expect(_b.Creature.MaxHp == 200 && _b.Relics.Count == bRelics, "a ghost who used no cards pays nothing");
+    }
+
+    private static async Task CardsWithChoices()
+    {
+        await As(_host, "relic remove PAELS_EYE", "ghostdebug cards RECLAIM,HEIRLOOM,ANCESTRAL_WISDOM,ECHO",
+            "ghostdebug maxhp 200");
+        await Until("setup", () => !_host.Relics.Any(r => r is PaelsEye) && GhostState.DealOnly?.Count == 4);
+        await Seconds(3);
+
+        await As(_host, "fight CULTISTS_NORMAL");
+        await Round(1);
+        await As(_a, "card SHRUG_IT_OFF", "card WOUND");
+        await Until("A holds them", () => _a.PlayerCombatState!.Hand.Cards.Any(c => c is Wound));
+        await Seconds(2);
+        var piles = _a.PlayerCombatState!;
+        var deck = piles.Hand.Cards.Concat(piles.DrawPile.Cards).Concat(piles.DiscardPile.Cards)
+            .Count(c => c.Type is not (CardType.Status or CardType.Curse));
+        await Wait();
+        await As(_a, "die");
+        await Until("A is a ghost", () => _a.Creature.IsDead && Hand(_a).Count == 4);
+        var remembered = GhostState.DeckOf(_a).Select(c => c.Id!.Entry).ToList();
+        Expect(remembered.Count == deck && remembered.Contains("SHRUG_IT_OFF") && !remembered.Contains("WOUND"),
+            $"A's {deck} cards are remembered, without the Wound");
+        if (_me == _host || _me == _b) await EndTurn();
+
+        // --- Round 2 ---
+        await Round(2);
+        await Wait();
+        // Drawing one card more than the draw pile holds shuffles the discard pile back into it.
+        if (_me == _host)
+        {
+            var mine = _host.PlayerCombatState!;
+            var toDraw = mine.DrawPile.Cards.Count + 1;
+            foreach (var id in mine.Hand.Cards.Select(c => c.Id.Entry).ToList()) await As(_host, $"remove_card {id}");
+            await As(_host, $"draw {toDraw}");
+        }
+        await Until("host's discard pile empty", () => _host.PlayerCombatState!.DiscardPile.IsEmpty);
+        await Seconds(2);
+        if (_me == _a)
+        {
+            await TryUseCard(Hand(_a).OfType<Reclaim>().First(), _host.Creature);
+            Screenshot("empty-discard");
+        }
+        await Seconds(8);
+        Expect(Hand(_a).Count == 4 && GhostState.RiskOf(_a) == 0,
+            "Reclaim on an empty discard pile isn't used up");
+
+        await As(_host, "card DEFEND_IRONCLAD");
+        await Until("host holds a Defend", () => _host.PlayerCombatState!.Hand.Cards.Any(c => c.Id.Entry == "DEFEND_IRONCLAD"));
+        await Seconds(2);
+        var wanted = _b.PlayerCombatState!.DiscardPile.Cards[^1];
+        var discarded = _b.PlayerCombatState.DiscardPile.Cards.Count;
+        await Wait();
+        if (_me == _a)
+        {
+            await UseCard<Reclaim>(_a, _b.Creature);
+            await ChooseCard(c => c == wanted, "reclaim-choice");
+            await Seconds(2);
+            await UseCard<Heirloom>(_a, _host.Creature);
+            await ChooseCard(c => c.Id.Entry == "SHRUG_IT_OFF", "heirloom-choice");
+            await Seconds(2);
+            await UseCard<AncestralWisdom>(_a, _host.Creature);
+            await UseCard<Echo>(_a, _host.Creature);
+        }
+        await Until("A's cards used", () => Hand(_a).Count == 0 && _host.Creature.HasPower<DuplicationPower>());
+        await Seconds(3);
+        Expect(_b.PlayerCombatState.Hand.Cards.Contains(wanted)
+            && _b.PlayerCombatState.DiscardPile.Cards.Count == discarded - 1, "Reclaim: B has the chosen card back");
+        var hand = _host.PlayerCombatState!.Hand.Cards;
+        var heirloom = hand.First(c => c.Id.Entry == "SHRUG_IT_OFF");
+        Expect(heirloom.Owner == _host && heirloom.Keywords.Contains(CardKeyword.Exhaust),
+            "Heirloom: the host holds a Shrug It Off that exhausts");
+        Expect(hand.Any(c => c.IsUpgraded) && !hand.Any(c => c.IsUpgradable), "Ancestral Wisdom: the hand is upgraded");
+        Expect(GhostState.RiskOf(_a) == 250, "four cards in one turn are 250% risk");
+        Screenshot("new-cards");
+        var defend = hand.First(c => c.Id.Entry == "DEFEND_IRONCLAD");
+        var block = _host.Creature.Block;
+        var each = defend.DynamicVars.Block.IntValue;
+        await Wait();
+
+        if (_me == _host) defend.TryManualPlay(null);
+        await Until("Defend played", () => !hand.Contains(defend));
+        await Seconds(4);
+        Expect(_host.Creature.Block == block + 2 * each && !_host.Creature.HasPower<DuplicationPower>(),
+            $"Echo: Defend was played twice ({block} + 2 x {each} Block)");
+        await Wait();
+        if (_me == _host) heirloom.TryManualPlay(null);
+        await Until("heirloom played", () => _host.PlayerCombatState.ExhaustPile.Cards.Contains(heirloom));
+        Expect(true, "the heirloom was exhausted");
+        await Seconds(4);
+
+        // --- The fight ends while B, the next ghost, is still choosing ---
+        await As(_b, "die");
+        await Until("B is a ghost", () => _b.Creature.IsDead && Hand(_b).Count == 4);
+        await Seconds(3);
+        if (_me == _a || _me == _host) await EndTurn();
+        await Round(3);
+        await Wait();
+        if (_me == _b)
+        {
+            await UseCard<Heirloom>(_b, _host.Creature);
+            await Until("B's card choice", () => Find<NSimpleCardSelectScreen>(Tree.Root) != null);
+        }
+        await Seconds(6);
+        await As(_host, "kill all");
+        await Until("fight over", () => !CombatManager.Instance.IsInProgress);
+        await Seconds(8);
+        Screenshot("fight-ended-while-choosing");
+        Expect(Find<NSimpleCardSelectScreen>(Tree.Root) == null, "the card choice closed when the fight ended");
+        await As(_host, "ghostdebug cards random");
+        await Seconds(3);
+    }
+
+    // Drops a ghost card on a target, whether or not that does anything.
+    private static async Task TryUseCard(GhostCard card, Creature target)
+    {
+        var hand = NCombatRoom.Instance!.Ui.Hand;
+        hand.StartCardPlay((NHandCardHolder)hand.GetCardHolder(card)!, false);
+        await Seconds(0.5);
+        hand._currentCardPlay!.TryPlayCard(target);
+        if (NTargetManager.Instance.IsInSelection) NTargetManager.Instance.FinishTargeting(true);
+        await Seconds(2);
+    }
+
+    // Clicks a card on the game's card choice screen.
+    private static async Task ChooseCard(Func<CardModel, bool> wanted, string screenshot)
+    {
+        NSimpleCardSelectScreen? screen = null;
+        await Until("card choice", () => (screen = Find<NSimpleCardSelectScreen>(Tree.Root)) != null);
+        await Seconds(2);
+        Screenshot(screenshot);
+        var holder = Find<NCardGrid>(screen!)!.CurrentlyDisplayedCardHolders.First(h => wanted(h.CardModel));
+        await Click(holder.Hitbox);
+        await Until("choice closed", () => Find<NSimpleCardSelectScreen>(Tree.Root) == null);
+    }
+
+    private static async Task Click(Control control)
+    {
+        var at = control.GetGlobalTransformWithCanvas() * (control.Size / 2);
+        var view = control.GetViewport();
+        view.PushInput(new InputEventMouseMotion { Position = at, GlobalPosition = at }, true);
+        await Seconds(0.3);
+        view.PushInput(new InputEventMouseButton
+            { ButtonIndex = MouseButton.Left, Pressed = true, Position = at, GlobalPosition = at }, true);
+        await Seconds(0.1);
+        view.PushInput(new InputEventMouseButton
+            { ButtonIndex = MouseButton.Left, Pressed = false, Position = at, GlobalPosition = at }, true);
     }
 
     private static async Task EveryoneDown()

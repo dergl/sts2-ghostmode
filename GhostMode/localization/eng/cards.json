@@ -12,5 +12,13 @@
   "WHISPER.title": "Whisper",
   "WHISPER.description": "An ally draws {Cards:diff()} {Cards:plural:card|cards}.",
   "LEND_SPIRIT.title": "Lend Spirit",
-  "LEND_SPIRIT.description": "Give an ally {Energy:energyIcons()}."
+  "LEND_SPIRIT.description": "Give an ally {Energy:energyIcons()}.",
+  "RECLAIM.title": "Reclaim",
+  "RECLAIM.description": "An ally takes back a card of your choice from their [gold]Discard Pile[/gold].",
+  "ECHO.title": "Echo",
+  "ECHO.description": "An ally's next card this turn is played twice.",
+  "HEIRLOOM.title": "Heirloom",
+  "HEIRLOOM.description": "Give an ally a copy of a card from your deck. It [gold]Exhausts[/gold].",
+  "ANCESTRAL_WISDOM.title": "Ancestral Wisdom",
+  "ANCESTRAL_WISDOM.description": "[gold]Upgrade[/gold] all cards in an ally's [gold]Hand[/gold]."
 }

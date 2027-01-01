@@ -133,7 +133,7 @@ try {
     if ($SelfTest) {
         # Only the windows started here are closed if the test hangs. Once the host is gone the others
         # can't finish (they sit there with a connection error), so they only get a moment.
-        $deadline = (Get-Date).AddMinutes(10)
+        $deadline = (Get-Date).AddMinutes(15)
         while (-not $hostGame.HasExited -and (Get-Date) -lt $deadline) { Start-Sleep 1 }
         $deadline = (Get-Date).AddSeconds(20)
         foreach ($game in $games) {

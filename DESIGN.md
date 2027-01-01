@@ -27,8 +27,6 @@
 Values are for act 1 / 2 / 3. Ghost cards show the type "Ghost" (internally Status) and skip the
 game's card play, so no relic or power counts them.
 
-Done: the first six cards below and Lend Spirit. The others are still to come.
-
 | Card | Effect | Values |
 |---|---|---|
 | Pale Veil | Ally gains Block | 6 / 10 / 15 |
@@ -37,8 +35,13 @@ Done: the first six cards below and Lend Spirit. The others are still to come.
 | Rattle Chains | Enemy loses Strength this turn | 4 / 7 / 10 |
 | Blessing | Ally gains Strength and Dexterity for the fight | 1 / 2 / 2 |
 | Whisper | Ally draws cards | - / 1 / 2 |
-| Recall | Ally takes back a card from their discard pile (ghost picks) | from act 2 |
+| Reclaim | Ally takes back a card from their discard pile (ghost picks) | from act 2 |
 | Lend Spirit | Ally gains Energy | - / - / 1 |
 | Echo | Ally's next card is played twice | act 3 |
 | Heirloom | Ally gets a copy of any card in your current combat deck, pays its cost, it Exhausts | all acts |
 | Ancestral Wisdom | Upgrade the cards in an ally's hand for the fight | from act 2 |
+
+- Your combat deck is what was in your hand, draw pile and discard pile when you went down, without
+  statuses and curses. Upgrades and enchantments come along, temporary cost changes don't.
+- Echo is the game's Duplication power, so it ends with the turn.
+- A card with nothing to pick (Reclaim on an empty discard pile) isn't used up.

@@ -7,12 +7,12 @@ using MegaCrit.Sts2.Core.Entities.Players;
 namespace GhostMode.GhostModeCode.Testing;
 
 // Lets the self-test set things up the same way in every game.
-//   ghostdebug cards all|random   what ghosts are dealt
+//   ghostdebug cards <ID,ID>|random   what ghosts are dealt
 //   ghostdebug maxhp <n>          your max HP
 public class GhostDebugConsoleCmd : AbstractConsoleCmd
 {
     public override string CmdName => "ghostdebug";
-    public override string Args => "cards all|random / maxhp <n>";
+    public override string Args => "cards <ID,ID>|random / maxhp <n>";
     public override string Description => "Ghost Mode self-test setup.";
     public override bool IsNetworked => true;
 
@@ -21,8 +21,10 @@ public class GhostDebugConsoleCmd : AbstractConsoleCmd
         switch (args)
         {
             case ["cards", var which]:
-                GhostState.DealEveryCard = which.Equals("all", StringComparison.OrdinalIgnoreCase);
-                return new CmdResult(success: true, $"Every card: {GhostState.DealEveryCard}");
+                GhostState.DealOnly = which.Equals("random", StringComparison.OrdinalIgnoreCase)
+                    ? null
+                    : which.Split(',').ToHashSet(StringComparer.OrdinalIgnoreCase);
+                return new CmdResult(success: true, $"Dealing: {which}");
             case ["maxhp", var amount] when issuingPlayer != null && int.TryParse(amount, out var hp):
                 return new CmdResult(CreatureCmd.SetMaxAndCurrentHp(issuingPlayer.Creature, hp),
                     success: true, $"Max HP {hp}");

@@ -1,8 +1,10 @@
 using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Random;
 using MegaCrit.Sts2.Core.Rooms;
+using MegaCrit.Sts2.Core.Saves.Runs;
 using GhostMode.GhostModeCode.Cards;
 
 namespace GhostMode.GhostModeCode;
@@ -25,11 +27,14 @@ public static class GhostState
 
     private static readonly Dictionary<Player, Ghost> All = new();
 
+    // The cards each ghost still had when going down, for Heirloom.
+    private static readonly Dictionary<Player, List<SerializableCard>> Decks = new();
+
     public static event Action? Changed;
 
 #if GHOSTTEST
-    // Set by the self-test in every game: ghosts get one of each card, whatever the fight and act.
-    public static bool DealEveryCard;
+    // Set by the self-test in every game: ghosts get these cards, whatever the fight and act.
+    public static HashSet<string>? DealOnly;
 #endif
 
     public static IEnumerable<Player> Ghosts => All.Keys;
@@ -86,6 +91,23 @@ public static class GhostState
         Changed?.Invoke();
     }
 
+    public static IReadOnlyList<SerializableCard> DeckOf(Player player) =>
+        Decks.TryGetValue(player, out var deck) ? deck : [];
+
+    // Called just before the game takes a dead player's cards: their hand, draw pile and discard pile,
+    // without statuses and curses. Sorted, so the choice is the same in every game.
+    public static void RememberDeck(Player player)
+    {
+        if (player.PlayerCombatState is not { } piles) return;
+
+        var cards = piles.Hand.Cards.Concat(piles.DrawPile.Cards).Concat(piles.DiscardPile.Cards)
+            .Where(c => c is not GhostCard && c.Type is not (CardType.Status or CardType.Curse))
+            .OrderBy(c => c.Id.Entry, StringComparer.Ordinal).ThenBy(c => c.CurrentUpgradeLevel)
+            .Select(c => c.ToSerializable())
+            .ToList();
+        if (cards.Count > 0) Decks[player] = cards;
+    }
+
     // Every card there is, in the order they are shown.
     private static IEnumerable<GhostCard> Cards() =>
     [
@@ -95,7 +117,11 @@ public static class GhostState
         ModelDb.Card<RattleChains>(),
         ModelDb.Card<Blessing>(),
         ModelDb.Card<Whisper>(),
-        ModelDb.Card<LendSpirit>()
+        ModelDb.Card<Reclaim>(),
+        ModelDb.Card<LendSpirit>(),
+        ModelDb.Card<Echo>(),
+        ModelDb.Card<Heirloom>(),
+        ModelDb.Card<AncestralWisdom>()
     ];
 
     // 3 cards in a normal fight, 4 against an elite, 5 against a boss. Picked from the run's seed, so
@@ -113,7 +139,7 @@ public static class GhostState
         var act = run.CurrentActIndex;
         var pool = Cards().Where(c => c.FirstAct <= act).ToList();
 #if GHOSTTEST
-        if (DealEveryCard) (pool, count) = (Cards().ToList(), int.MaxValue);
+        if (DealOnly != null) (pool, count) = (Cards().Where(c => DealOnly.Contains(c.Id.Entry)).ToList(), int.MaxValue);
 #endif
         var rng = new Rng(run.Rng.Seed, $"ghost_hand_{player.NetId}_{run.TotalFloor}");
         var combat = player.Creature.CombatState!;
@@ -148,7 +174,9 @@ public static class GhostState
 
     public static void Clear()
     {
+        GhostCard.ClosePicker();
         All.Clear();
+        Decks.Clear();
         Changed?.Invoke();
     }
 }

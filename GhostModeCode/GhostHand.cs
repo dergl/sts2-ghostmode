@@ -66,6 +66,7 @@ public static class KeepGhostCardsPatch
 {
     private static void Prefix(Player player)
     {
+        GhostState.RememberDeck(player);
         foreach (var card in GhostState.HandOf(player).ToList()) GhostHand.Remove(card);
     }
 
