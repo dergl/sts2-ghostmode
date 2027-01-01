@@ -1,7 +1,6 @@
 using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
-using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Models;
@@ -15,12 +14,16 @@ namespace GhostMode.GhostModeCode;
 [HarmonyPatch(typeof(CombatManager), nameof(CombatManager.HandlePlayerDeath))]
 public static class DeathPatch
 {
-    private static void Postfix(Player player)
+    private static void Postfix(Player player, ref Task __result) => __result = Then(__result, player);
+
+    private static async Task Then(Task death, Player player)
     {
+        await death;
         if (!CombatManager.Instance.IsInProgress) return;
         if (player.RunState.Players.All(p => p.Creature.IsDead)) return; // the run is lost
 
         GhostState.Deal(player);
+        GhostHand.Fill(player);
     }
 }
 
@@ -48,16 +51,6 @@ public static class GhostEndTurnButtonPatch
     private static void Postfix(Player player, ref bool __result)
     {
         if (GhostState.TakesPart(player)) __result = true;
-    }
-}
-
-// Keeps the button from glowing as if there was nothing left to do while the ghost holds cards.
-[HarmonyPatch(typeof(NEndTurnButton), nameof(NEndTurnButton.HasPlayableCard))]
-public static class GhostButtonGlowPatch
-{
-    private static void Postfix(ref bool __result)
-    {
-        if (GhostState.Ghosts.Any(p => LocalContext.IsMe(p) && GhostState.CanUseCards(p))) __result = true;
     }
 }
 

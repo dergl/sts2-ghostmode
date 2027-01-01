@@ -1,3 +1,10 @@
 {
-  "GHOSTMODE_CARD_TYPE": "Ghost"
+  "GHOSTMODE_CARD_TYPE": "Ghost",
+  "GHOSTMODE_RISK_RELIC": "Risk of losing a relic: {Risk}%",
+  "GHOSTMODE_RISK_HP": "Risk of losing 5 max HP: {Risk}%",
+  "GHOSTMODE_RISK_NONE": "Nothing left to lose",
+  "GHOSTMODE_RISK_NEXT": "(next card: +{Next}%)",
+  "GHOSTMODE_SAFE": "{Player}'s ghost got away without losing anything",
+  "GHOSTMODE_LOST_RELIC": "{Player}'s ghost cost them {Relic}",
+  "GHOSTMODE_LOST_HP": "{Player}'s ghost cost them {Amount} max HP"
 }

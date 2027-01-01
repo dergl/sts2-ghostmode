@@ -1,6 +1,8 @@
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Random;
+using MegaCrit.Sts2.Core.Rooms;
 using GhostMode.GhostModeCode.Cards;
 
 namespace GhostMode.GhostModeCode;
@@ -9,21 +11,43 @@ namespace GhostMode.GhostModeCode;
 // so it may only change from things that happen in every game (deaths, game actions).
 public static class GhostState
 {
+    // The nth card in a turn adds n times this to the risk: 25, then 50, then 75.
+    private const int RiskStep = 25;
+
     private sealed class Ghost
     {
         public readonly List<GhostCard> Hand = [];
         public int DiedInRound;
         public int UsedInRound = -1;
+        public int UsedThatRound;
+        public int Risk;
     }
 
     private static readonly Dictionary<Player, Ghost> All = new();
 
     public static event Action? Changed;
 
+#if GHOSTTEST
+    // Set by the self-test in every game: ghosts get one of each card, whatever the fight and act.
+    public static bool DealEveryCard;
+#endif
+
     public static IEnumerable<Player> Ghosts => All.Keys;
 
     public static IReadOnlyList<GhostCard> HandOf(Player player) =>
         All.TryGetValue(player, out var ghost) ? ghost.Hand : [];
+
+    // The chance in percent that going down costs something after the fight. Over 100 it can cost twice.
+    public static int RiskOf(Player player) => All.TryGetValue(player, out var ghost) ? ghost.Risk : 0;
+
+    // What the next card would add to it.
+    public static int NextRiskOf(Player player)
+    {
+        if (!All.TryGetValue(player, out var ghost)) return 0;
+
+        var usedThisRound = ghost.UsedInRound == player.Creature.CombatState?.RoundNumber ? ghost.UsedThatRound : 0;
+        return RiskStep * (usedThisRound + 1);
+    }
 
     // Whether this player has turns as a ghost right now, so the team waits for them to end it.
     // That starts with the turn after they went down, and stops once their cards are gone.
@@ -54,18 +78,57 @@ public static class GhostState
             return;
         }
 
-        var card = (GhostCard)ModelDb.Card<PaleVeil>().ToMutable();
-        card.SetAct(player.RunState.CurrentActIndex);
-
         var ghost = new Ghost { DiedInRound = round };
-        ghost.Hand.Add(card);
+        ghost.Hand.AddRange(RandomHand(player));
         All[player] = ghost;
 
-        MainFile.Logger.Info($"{player.NetId} is a ghost");
+        MainFile.Logger.Info($"{player.NetId} is a ghost with {string.Join(", ", ghost.Hand.Select(c => c.Id.Entry))}");
         Changed?.Invoke();
     }
 
-    // Removes the card from the ghost's hand, if it's there.
+    // Every card there is, in the order they are shown.
+    private static IEnumerable<GhostCard> Cards() =>
+    [
+        ModelDb.Card<PaleVeil>(),
+        ModelDb.Card<Looming>(),
+        ModelDb.Card<ColdGrasp>(),
+        ModelDb.Card<RattleChains>(),
+        ModelDb.Card<Blessing>(),
+        ModelDb.Card<Whisper>(),
+        ModelDb.Card<LendSpirit>()
+    ];
+
+    // 3 cards in a normal fight, 4 against an elite, 5 against a boss. Picked from the run's seed, so
+    // every game gets the same ones, also when the fight is played again after quitting.
+    private static IEnumerable<GhostCard> RandomHand(Player player)
+    {
+        var run = player.RunState;
+        var count = (run.CurrentRoom as CombatRoom)?.RoomType switch
+        {
+            RoomType.Boss => 5,
+            RoomType.Elite => 4,
+            _ => 3
+        };
+
+        var act = run.CurrentActIndex;
+        var pool = Cards().Where(c => c.FirstAct <= act).ToList();
+#if GHOSTTEST
+        if (DealEveryCard) (pool, count) = (Cards().ToList(), int.MaxValue);
+#endif
+        var rng = new Rng(run.Rng.Seed, $"ghost_hand_{player.NetId}_{run.TotalFloor}");
+        var combat = player.Creature.CombatState!;
+        var picked = new HashSet<GhostCard>();
+        while (picked.Count < Math.Min(count, pool.Count)) picked.Add(rng.NextItem(pool)!);
+
+        foreach (var canonical in pool.Where(picked.Contains))
+        {
+            var card = (GhostCard)combat.CreateCard(canonical, player);
+            card.SetAct(act);
+            yield return card;
+        }
+    }
+
+    // Removes the card from the ghost's hand, if it's there, and counts it towards the risk.
     public static GhostCard? Take(Player player, string cardEntry)
     {
         if (!All.TryGetValue(player, out var ghost)) return null;
@@ -73,8 +136,12 @@ public static class GhostState
         var card = ghost.Hand.FirstOrDefault(c => c.Id.Entry == cardEntry);
         if (card == null) return null;
 
+        ghost.Risk += NextRiskOf(player);
+        var round = player.Creature.CombatState!.RoundNumber;
+        ghost.UsedThatRound = ghost.UsedInRound == round ? ghost.UsedThatRound + 1 : 1;
+        ghost.UsedInRound = round;
+
         ghost.Hand.Remove(card);
-        ghost.UsedInRound = player.Creature.CombatState!.RoundNumber;
         Changed?.Invoke();
         return card;
     }

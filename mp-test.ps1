@@ -10,11 +10,12 @@
 #   .\mp-test.ps1            GhostMode only
 #   .\mp-test.ps1 -Players 3 Three windows instead of two
 #   .\mp-test.ps1 -AllMods   GhostMode + every Workshop mod you have enabled
+#   .\mp-test.ps1 -CoopTrade GhostMode + CoopTrade, built from the folder next to this one
 #   .\mp-test.ps1 -SelfTest  Three windows play by themselves. Don't touch them.
 #                            Screenshots and logs end up in .godot\selftest.
 #
 # Uses the game's undocumented developer switches, so a game update may break it.
-param([switch]$AllMods, [switch]$SelfTest, [ValidateSet(2, 3)][int]$Players = 2)
+param([switch]$AllMods, [switch]$SelfTest, [switch]$CoopTrade, [ValidateSet(2, 3)][int]$Players = 2)
 if ($SelfTest) { $Players = 3 }
 
 $ErrorActionPreference = "Stop"
@@ -29,6 +30,7 @@ $workshop = [IO.Path]::GetFullPath("$gameDir\..\..\workshop\content\2868840")
 $userDir = "$env:APPDATA\SlayTheSpire2"
 $tempMods = Join-Path $modsDir "_mptest"
 $localMod = Join-Path $modsDir "GhostMode"
+$localTrade = Join-Path $modsDir "CoopTrade"
 $testOut = Join-Path $PSScriptRoot ".godot\selftest"
 
 $steamAccount = Get-ChildItem "$userDir\steam" -Directory |
@@ -42,6 +44,9 @@ if ($AllMods) {
     $wanted = @($settings.mod_settings.mod_list |
         Where-Object { $_.is_enabled -and $_.source -eq "steam_workshop" } | ForEach-Object { $_.id })
 }
+# The mods built here come from their folders, a second copy would be a duplicate
+$local = @("GhostMode")
+if ($CoopTrade) { $local += "CoopTrade"; $wanted += "BaseLib" }
 
 # Prepare the test accounts once: windowed, mods accepted, your unlocks copied over.
 $windows = @{ 1 = @(0, 60); 1000 = @(960, 60); 1001 = @(480, 520) }
@@ -63,7 +68,9 @@ foreach ($id in $windows.Keys) {
 }
 
 function Remove-TestMods {
-    foreach ($dir in $tempMods, $localMod) { if (Test-Path $dir) { Remove-Item $dir -Recurse -Force } }
+    $dirs = @($tempMods, $localMod)
+    if ($CoopTrade) { $dirs += $localTrade }
+    foreach ($dir in $dirs) { if (Test-Path $dir) { Remove-Item $dir -Recurse -Force } }
 }
 
 function Start-Game($name, $arguments) {
@@ -84,18 +91,21 @@ try {
     dotnet publish GhostMode.csproj "-p:SelfTest=$($SelfTest.ToString().ToLower())"
     if ($LASTEXITCODE -ne 0) { throw "Build failed." }
     if (-not (Test-Path "$localMod\GhostMode.pck")) { throw "Asset export failed: no GhostMode.pck." }
+    if ($CoopTrade) {
+        dotnet publish ..\CoopTrade\CoopTrade.csproj
+        if ($LASTEXITCODE -ne 0) { throw "CoopTrade build failed." }
+    }
 
     $copied = @()
     foreach ($manifest in Get-ChildItem $workshop -Recurse -Filter *.json) {
         try { $id = (Get-Content $manifest.FullName -Raw -Encoding UTF8 | ConvertFrom-Json).id } catch { continue }
-        # GhostMode itself is the local build, a second copy would be a duplicate
-        if ($id -ne "GhostMode" -and $wanted -contains $id -and $copied -notcontains $id) {
+        if ($local -notcontains $id -and $wanted -contains $id -and $copied -notcontains $id) {
             New-Item -ItemType Directory -Force "$tempMods\$id" | Out-Null
             Copy-Item "$($manifest.DirectoryName)\*" "$tempMods\$id" -Recurse
             $copied += $id
         }
     }
-    Write-Host "Test mods: GhostMode, $($copied -join ', ')"
+    Write-Host "Test mods: $(($local + $copied) -join ', ')"
 
     $hostGame = Start-Game "host" @("--fastmp", "host_standard")
     if ($SelfTest) {
@@ -121,14 +131,17 @@ try {
     }
 
     if ($SelfTest) {
-        # Only the windows started here are closed if the test hangs.
-        $deadline = (Get-Date).AddMinutes(6)
+        # Only the windows started here are closed if the test hangs. Once the host is gone the others
+        # can't finish (they sit there with a connection error), so they only get a moment.
+        $deadline = (Get-Date).AddMinutes(10)
+        while (-not $hostGame.HasExited -and (Get-Date) -lt $deadline) { Start-Sleep 1 }
+        $deadline = (Get-Date).AddSeconds(20)
         foreach ($game in $games) {
             $left = [Math]::Max(0, ($deadline - (Get-Date)).TotalMilliseconds)
             if (-not $game.WaitForExit([int]$left)) { $game.Kill(); Write-Host "A game window hung and was closed." }
         }
         Copy-Item "$userDir\logs\mp-host.log", "$userDir\logs\mp-client*.log" $testOut
-        Select-String "$testOut\mp-*.log" -Pattern "ghosttest\]|\[ERROR\]|diverg" | ForEach-Object { "$($_.Filename): $($_.Line)" }
+        Select-String "$testOut\mp-*.log" -Pattern "ghosttest\]|\[ERROR\]|diverg|is a ghost with|pays for|\[GhostMode\] .* loses" | ForEach-Object { "$($_.Filename): $($_.Line)" }
     }
     else {
         Write-Host "Close all game windows when you're done."

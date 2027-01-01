@@ -1,22 +1,33 @@
-# Ghost Mode rules (planned)
+# Ghost Mode rules
 
 ## Being a ghost
 - Lasts until the fight ends; the game then revives you as usual.
 - From the turn after you go down, you have turns like everyone else: the team waits until you press
   End Turn (you can undo it). Going down during your own turn still ends that one.
 - A ghost with no cards left doesn't hold up the turn.
-- You get random ghost cards: 3 in normal fights, 4 in elite fights, 5 in boss fights.
+- You get random ghost cards: 3 in normal fights, 4 in elite fights, 5 in boss fights (fewer if the
+  act doesn't have that many yet).
 - Each card works once. Allies who already ended their turn can be targeted (they can undo it).
+- The cards are in your normal hand, played by dragging (or with a controller).
+- A downed player can't trade (this is part of CoopTrade).
+- If dying is prevented (Lizard Tail, Fairy in a Bottle), you aren't a ghost.
+- Ghosts get no turn during another player's extra turn (Pael's Eye).
 
 ## Price
-- The nth card in the same turn adds n x 20% to your chance of losing a random relic.
+- The nth card in the same turn adds n x 25% to your chance of losing a random relic: 25, then 50,
+  then 75 (150% in total).
+- The chance so far and what the next card adds are shown above your hand.
 - One roll when you're revived. Above 100%: one relic for sure, plus a roll for a second. Resets every fight.
 - Starter and Ancient relics are never destroyed. Used-up relics can be.
-- A hit with nothing destroyable costs 5 max HP instead.
+- A hit with nothing destroyable costs 5 max HP instead. Max HP never goes below 1.
+- The roll happens before the game saves, so quitting afterwards can't undo it. Quitting during a
+  fight goes back to before the fight, like everything else.
 
 ## Cards
 Values are for act 1 / 2 / 3. Ghost cards show the type "Ghost" (internally Status) and skip the
 game's card play, so no relic or power counts them.
+
+Done: the first six cards below and Lend Spirit. The others are still to come.
 
 | Card | Effect | Values |
 |---|---|---|

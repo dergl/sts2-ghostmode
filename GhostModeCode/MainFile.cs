@@ -22,13 +22,10 @@ public partial class MainFile : Node
         CombatManager.Instance.CombatSetUp += _ => GhostState.Clear();
         CombatManager.Instance.CombatEnded += _ => GhostState.Clear();
         CombatManager.Instance.CombatWon += _ => GhostState.Clear();
-        GhostState.Changed += GhostHandView.Refresh;
+        GhostState.Changed += GhostPriceLabel.Refresh;
 
-        // The cards are greyed out while they can't be used.
-        CombatManager.Instance.TurnStarted += _ => GhostHandView.UpdateUsable();
-        CombatManager.Instance.PlayerEndedTurn += (_, _) => GhostHandView.UpdateUsable();
-        CombatManager.Instance.PlayerUnendedTurn += _ => GhostHandView.UpdateUsable();
-        CombatManager.Instance.AboutToSwitchToEnemyTurn += _ => GhostHandView.UpdateUsable();
+        // A new turn makes the next card cheaper again.
+        CombatManager.Instance.TurnStarted += _ => GhostPriceLabel.Refresh();
 
 #if GHOSTTEST
         Testing.SelfTest.Start();

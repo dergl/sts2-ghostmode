@@ -3,27 +3,43 @@ using Godot;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.DevConsole;
+using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.GameActions;
 using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Cards;
+using MegaCrit.Sts2.Core.Models.Potions;
+using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.Combat;
+using MegaCrit.Sts2.Core.Nodes.Cards.Holders;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Nodes.Screens.CharacterSelect;
 using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.Saves;
+using GhostMode.GhostModeCode.Cards;
 
 namespace GhostMode.GhostModeCode.Testing;
 
 // Plays by itself in the three windows of mp-test.ps1 -SelfTest. Only built with -p:SelfTest=true,
 // and only runs when the game gets --ghosttest <folder>.
 //
-// Fight 1: A goes down in their own turn, B is later killed by an enemy attack, so there are two ghosts.
-// Fight 2: everyone goes down, which has to end the run.
+// Fight 1: two ghosts holding every card. Turns, each card, the price and trading with a ghost.
+// Fight 2 (elite): death prevention, an extra turn and a forced turn end.
+// Fight 3 (boss): everyone goes down, which has to end the run.
+//
+// Every window runs the same script. Whoever changes something that others are checking first calls
+// Wait(), so the other windows have looked by then.
 public static class SelfTest
 {
     private static string _folder = "";
     private static string _role = "?";
+    private static Player _me = null!, _host = null!, _a = null!, _b = null!;
 
     private static SceneTree Tree => (SceneTree)Engine.GetMainLoop();
 
@@ -40,7 +56,10 @@ public static class SelfTest
     {
         try
         {
-            await Play();
+            await Join();
+            await CardsAndPrice();
+            await PreventionAndTurns();
+            await EveryoneDown();
             Log("PASSED");
         }
         catch (Exception e)
@@ -54,7 +73,7 @@ public static class SelfTest
         Tree.Quit();
     }
 
-    private static async Task Play()
+    private static async Task Join()
     {
         NCharacterSelectScreen? screen = null;
         await Until("character select", () =>
@@ -74,103 +93,295 @@ public static class SelfTest
         await Seconds(8);
 
         var players = RunManager.Instance.DebugOnlyGetState()!.Players;
-        var me = players.First(p => LocalContext.IsMe(p));
-        var a = players.First(p => p.NetId == 1000);
-        var b = players.First(p => p.NetId == 1001);
-        var host = players.First(p => p != a && p != b);
+        _me = players.First(p => LocalContext.IsMe(p));
+        _a = players.First(p => p.NetId == 1000);
+        _b = players.First(p => p.NetId == 1001);
+        _host = players.First(p => p != _a && p != _b);
+    }
+
+    private static async Task CardsAndPrice()
+    {
+        // A gets two relics that can be lost and an Ancient one, B can hardly lose any max HP.
+        await As(_a, "relic ANCHOR", "relic LANTERN", "relic PAELS_EYE");
+        await As(_b, "ghostdebug maxhp 3");
+        await As(_host, "ghostdebug cards all");
+        await Until("setup", () => _a.Relics.Any(r => r is PaelsEye) && _b.Creature.MaxHp == 3 && GhostState.DealEveryCard);
+        await Seconds(3);
+        var aMaxHp = _a.Creature.MaxHp;
+        var aRelics = _a.Relics.Count;
 
         // --- Round 1: A goes down during their own turn ---
-        if (me == host) Command(me, "fight CULTISTS_NORMAL");
+        await As(_host, "fight CULTISTS_NORMAL");
         await Round(1);
-        if (me == a) Command(me, "die");
-        await Until("A is a ghost", () => a.Creature.IsDead && GhostState.HandOf(a).Count == 1);
+        await As(_a, "die");
+        await Until("A is a ghost", () => _a.Creature.IsDead && Hand(_a).Count == 7);
         await Seconds(2);
-        Expect(Ready(a) && !GhostState.CanUseCards(a), "A can't use cards in the turn they went down");
-        if (me == host || me == b) await EndTurn();
+        Expect(Ready(_a) && !GhostState.CanUseCards(_a), "A can't use cards in the turn they went down");
+        if (_me == _host || _me == _b) await EndTurn();
 
-        // --- Round 2: the ghost takes part, and the team waits for them ---
+        // --- Round 2: the ghost takes part, trading with them doesn't work, and they use everything ---
         await Round(2);
-        Expect(!Ready(a) && GhostState.CanUseCards(a), "A has a turn as a ghost");
-        if (me == host) Command(me, $"damage {b.Creature.CurrentHp - 1} {IndexOf(b)}");
-        await Until("B nearly dead", () => b.Creature.CurrentHp == 1);
-        await Seconds(1);
-        if (me == host || me == b) await EndTurn();
-        await Until("living players ready", () => Ready(host) && Ready(b));
+        Expect(!Ready(_a) && GhostState.CanUseCards(_a), "A has a turn as a ghost, their Pael's Eye gave no extra turn");
+        await As(_host, $"damage {_b.Creature.CurrentHp - 1} {IndexOf(_b)}");
+        await Until("B nearly dead", () => _b.Creature.CurrentHp == 1);
+        await Trading();
+        if (_me == _host || _me == _b) await EndTurn();
+        await Until("living players ready", () => Ready(_host) && Ready(_b));
         await Seconds(3);
-        Expect(CombatRound() == 2 && !Ready(a), "the turn waits for the ghost");
-        Screenshot("round2");
-        if (me == a)
+        Expect(CombatRound() == 2 && !Ready(_a), "the turn waits for the ghost");
+
+        var enemy = Enemy();
+        var cardPlays = CombatManager.Instance.History.CardPlaysStarted.Count();
+        Expect(_a.PlayerCombatState!.Hand.Cards.SequenceEqual(Hand(_a)), "the ghost cards are A's hand");
+        var strength = enemy.GetPowerAmount<StrengthPower>();
+        var handSize = _host.PlayerCombatState!.Hand.Cards.Count;
+        var energy = _host.PlayerCombatState.Energy;
+        Screenshot("seven-cards");
+        if (_me == _a)
         {
             await Seconds(2);
-            await UseCard(a, host);
+            await UseCard<PaleVeil>(_a, _host.Creature);
+            Screenshot("one-card-used");
+            await UseCard<Looming>(_a, enemy);
+            await UseCard<ColdGrasp>(_a, enemy);
+            await UseCard<RattleChains>(_a, enemy);
+            await UseCard<Blessing>(_a, _host.Creature);
+            await UseCard<Whisper>(_a, _host.Creature);
+            await UseCard<LendSpirit>(_a, _host.Creature);
         }
-        await Until("A's card used", () => GhostState.HandOf(a).Count == 0 && host.Creature.Block == 6);
-        Expect(true, "A gave the host 6 Block although the host had ended their turn");
-        await Seconds(1);
-        if (me == a) await EndTurn();
+        await Until("A's cards used", () => Hand(_a).Count == 0);
+        await Seconds(3);
+        Expect(_host.Creature.Block == 6, "Pale Veil: 6 Block for the host, who had ended their turn");
+        Expect(enemy.GetPowerAmount<VulnerablePower>() == 1, "Looming: Vulnerable");
+        Expect(enemy.GetPowerAmount<WeakPower>() == 1, "Cold Grasp: Weak");
+        Expect(enemy.GetPowerAmount<StrengthPower>() == strength - 4, "Rattle Chains: 4 Strength less");
+        Expect(_host.Creature.GetPowerAmount<StrengthPower>() == 1
+            && _host.Creature.GetPowerAmount<DexterityPower>() == 1, "Blessing: Strength and Dexterity");
+        Expect(_host.PlayerCombatState.Hand.Cards.Count == handSize + 1, "Whisper: a card drawn");
+        Expect(_host.PlayerCombatState.Energy == energy + 1, "Lend Spirit: an energy");
+        Expect(GhostState.RiskOf(_a) == 700, "seven cards in one turn are 700% risk");
+        Expect(_a.PlayerCombatState.Hand.Cards.Count == 0
+            && CombatManager.Instance.History.CardPlaysStarted.Count() == cardPlays,
+            "the cards left A's hand without counting as card plays");
+        Screenshot("effects");
+        await Wait();
+        if (_me == _a) await EndTurn();
 
         // --- Round 3: B was killed by the cultists' attack; A has no cards left ---
         await Round(3);
-        Expect(b.Creature.IsDead, "B was killed by an enemy attack");
-        Expect(Ready(a), "A has no cards left and doesn't hold up the turn");
-        Expect(!Ready(b) && GhostState.CanUseCards(b), "B has a turn as a ghost");
+        Expect(!enemy.HasPower<RattleChainsPower>(), "the Strength loss ends with the enemy's turn");
+        Expect(_b.Creature.IsDead, "B was killed by an enemy attack");
+        Expect(Ready(_a), "A has no cards left and doesn't hold up the turn");
+        Expect(!Ready(_b) && GhostState.CanUseCards(_b), "B has a turn as a ghost");
         Screenshot("two-ghosts");
-        if (me == b)
+        if (_me == _b)
         {
             await Seconds(3);
             await EndTurn();
-            await Until("B ready", () => Ready(b));
+            await Until("B ready", () => Ready(_b));
             await Seconds(2);
             await EndTurn(); // the same button undoes it
-            await Until("B not ready", () => !Ready(b));
+            await Until("B not ready", () => !Ready(_b));
             Expect(true, "a ghost can undo End Turn");
             await Seconds(1);
-            await UseCard(b, host);
-            await Until("B's card used", () => GhostState.HandOf(b).Count == 0);
-            await Seconds(1);
+            await UseCard<PaleVeil>(_b, _host.Creature);
+            await UseCard<Looming>(_b, enemy);
+            await UseCard<ColdGrasp>(_b, enemy);
             await EndTurn();
         }
-        await Until("B done", () => GhostState.HandOf(b).Count == 0 && Ready(b));
-        Expect(host.Creature.Block == 6, "B gave the host 6 Block");
-        if (me == host)
+        await Until("B done", () => Hand(_b).Count == 4 && Ready(_b));
+        await Seconds(2);
+        Expect(_host.Creature.Block == 6, "B gave the host 6 Block");
+        Expect(GhostState.RiskOf(_b) == 150, "three cards in one turn are 150% risk");
+        if (_me == _host)
         {
             await Seconds(3);
             await EndTurn();
         }
 
-        // --- Round 4: neither ghost has cards, so only the host has to end the turn ---
+        // --- Round 4: B still has cards, A has none ---
         await Round(4);
-        Expect(Ready(a) && Ready(b), "ghosts without cards don't hold up the turn");
-        if (me == host)
-        {
-            await Seconds(3);
-            await EndTurn();
-        }
+        Expect(Ready(_a) && !Ready(_b), "a ghost with cards holds up the turn, one without doesn't");
+        Expect(GhostState.NextRiskOf(_b) == 25, "a new turn makes the next card cheap again");
+        await Wait();
+        if (_me == _b) await EndTurn();
+        await Until("B ready", () => Ready(_b));
+        await Wait();
+        if (_me == _host) await EndTurn();
         await Round(5);
-        if (me == host) Command(me, "kill all");
+        await As(_host, "kill all");
         await Until("fight over", () => !CombatManager.Instance.IsInProgress);
-        await Seconds(5);
-        Expect(a.Creature.CurrentHp > 0 && b.Creature.CurrentHp > 0, "both ghosts are revived after the fight");
+        await Until("price paid", () => _b.Creature.MaxHp == 1 && !_a.Relics.Any(r => r is Anchor or Lantern));
+        await Seconds(2);
+        Screenshot("price");
+        Expect(_a.Relics.Count == aRelics - 2 && _a.Relics.Any(r => r is PaelsEye),
+            "A lost both normal relics and kept the starter and the Ancient one");
+        Expect(_a.Creature.MaxHp == aMaxHp - 25, "A's other five hits cost 5 max HP each");
+        Expect(_b.Creature.MaxHp == 1 && _b.Creature.CurrentHp == 1, "max HP never goes below 1");
         Expect(!GhostState.Ghosts.Any(), "ghost cards are gone after the fight");
 
-        // --- Second fight ---
-        if (me == host) Command(me, "fight CULTISTS_NORMAL");
-        await Round(1);
-        Expect(players.All(p => !Ready(p)) && !GhostState.Ghosts.Any(), "everyone plays normally in the next fight");
+        await Seconds(5);
+        if (_me == _host)
+        {
+            // What quitting now and continuing would load.
+            var saved = SaveManager.Instance.LoadAndCanonicalizeMultiplayerRunSave(_me.NetId).SaveData!.Players;
+            Expect(saved.First(p => p.NetId == 1001).MaxHp == 1
+                && saved.First(p => p.NetId == 1000).Relics.All(r => r.Id != ModelDb.Relic<Anchor>().Id),
+                "the price is already in the save, quitting doesn't undo it");
+        }
+    }
+
+    private static async Task PreventionAndTurns()
+    {
+        await As(_a, "relic remove PAELS_EYE", "ghostdebug maxhp 200", "potion FAIRY_IN_A_BOTTLE");
+        await As(_b, "ghostdebug maxhp 200");
+        await As(_host, "ghostdebug cards random", "ghostdebug maxhp 200", "relic LIZARD_TAIL");
+        await Until("setup", () => _a.Potions.Any(p => p is FairyInABottle) && _host.Relics.Any(r => r is LizardTail)
+            && _a.Creature.MaxHp == 200 && _b.Creature.MaxHp == 200 && _host.Creature.MaxHp == 200);
         await Seconds(3);
-        if (me == b) Command(me, "die");
-        await Until("B is a ghost again", () => b.Creature.IsDead && GhostState.HandOf(b).Count == 1);
-        Expect(true, "a ghost gets a new card in a new fight");
+        var bRelics = _b.Relics.Count;
+
+        await As(_host, "fight BYGONE_EFFIGY_ELITE");
+        await Round(1);
+        await As(_a, "die");
+        await Until("Fairy used", () => !_a.Potions.Any(p => p is FairyInABottle));
+        await Seconds(3);
+        Expect(!_a.Creature.IsDead && !GhostState.Ghosts.Contains(_a), "Fairy in a Bottle: A lives, no ghost cards");
+        await As(_host, "die");
+        await Until("Lizard Tail used", () => _host.Relics.OfType<LizardTail>().Any(r => r.WasUsed));
+        await Seconds(3);
+        Expect(!_host.Creature.IsDead && !GhostState.Ghosts.Contains(_host), "Lizard Tail: the host lives, no ghost cards");
+        await As(_b, "die");
+        await Until("B is a ghost", () => _b.Creature.IsDead && Hand(_b).Count > 0);
         await Seconds(2);
-        if (me == host) Command(me, "die");
-        await Until("host down", () => host.Creature.IsDead);
+        Expect(Hand(_b).Count == 4, "4 cards against an elite");
+        Log($"B's elite hand: {string.Join(", ", Hand(_b).Select(c => c.Id.Entry))}");
+        if (_me == _a || _me == _host) await EndTurn();
+
+        // --- Round 2: the host takes an extra turn ---
+        await Round(2);
+        Expect(!Ready(_b) && GhostState.CanUseCards(_b), "B takes part");
+        await As(_host, "relic PAELS_EYE");
+        await Until("host has Pael's Eye", () => _host.Relics.Any(r => r is PaelsEye));
         await Seconds(2);
-        if (me == a) Command(me, "die");
+        if (_me == _a || _me == _b) await EndTurn();
+        await Until("A and B ready", () => Ready(_a) && Ready(_b));
+        await Seconds(2);
+        if (_me == _host) await EndTurn();
+        await Until("extra turn", () => CombatManager.Instance.PlayersTakingExtraTurn.Contains(_host));
+        await Seconds(6);
+        Expect(CombatRound() == 2 && Ready(_b) && !GhostState.CanUseCards(_b) && Ready(_a),
+            "the ghost stays out of another player's extra turn");
+        await Wait();
+        if (_me == _host) await EndTurn();
+
+        // --- Round 3: Void Form ends A's turn for them ---
+        await Round(3);
+        Expect(!Ready(_b) && GhostState.CanUseCards(_b), "the ghost takes part again after the extra turn");
+        await As(_a, "card VOID_FORM");
+        await Until("A holds Void Form", () => _a.PlayerCombatState!.Hand.Cards.Any(c => c is VoidForm));
+        await Seconds(2);
+        if (_me == _a) _a.PlayerCombatState!.Hand.Cards.First(c => c is VoidForm).TryManualPlay(null);
+        await Until("A's turn is ended", () => Ready(_a));
+        await Seconds(3);
+        Expect(!CombatManager.Instance.CanUnEndTurn(_a) && !Ready(_b) && GhostState.CanUseCards(_b),
+            "Void Form ends only A's turn, the ghost keeps theirs");
+        await Wait();
+        if (_me == _b) await EndTurn();
+        await Until("B ready", () => Ready(_b));
+        await Seconds(2);
+        if (_me == _host) await EndTurn();
+
+        await Round(4);
+        Expect(!Ready(_a) && GhostState.CanUseCards(_b), "back to normal after Void Form");
+        await Wait();
+        await As(_host, "kill all");
+        await Until("fight over", () => !CombatManager.Instance.IsInProgress);
+        await Seconds(8);
+        Expect(_b.Creature.MaxHp == 200 && _b.Relics.Count == bRelics, "a ghost who used no cards pays nothing");
+    }
+
+    private static async Task EveryoneDown()
+    {
+        await Wait();
+        await As(_b, "ghostdebug maxhp 1");
+        await Until("B nearly dead", () => _b.Creature.MaxHp == 1);
+        await Wait();
+        await As(_host, "fight AEONGLASS_BOSS");
+        await Round(1);
+        await As(_b, "card BLOODLETTING");
+        await Until("B holds Bloodletting", () => _b.PlayerCombatState!.Hand.Cards.Any(c => c is Bloodletting));
+        await Wait();
+        if (_me == _b) _b.PlayerCombatState!.Hand.Cards.First(c => c is Bloodletting).TryManualPlay(null);
+        await Until("B is a ghost", () => _b.Creature.IsDead && Hand(_b).Count > 0);
+        await Seconds(3);
+        Expect(Hand(_b).Count == 5, "5 cards against a boss");
+        Expect(_b.PlayerCombatState!.Hand.Cards.SequenceEqual(Hand(_b)),
+            "B went down in the middle of their own card and still holds the ghost cards");
+        Screenshot("boss-ghost");
+        await Wait();
+        await As(_host, "die");
+        await Until("host is a ghost", () => _host.Creature.IsDead && Hand(_host).Count > 0);
+        await Seconds(2);
+        await As(_a, "die");
         await Until("run over", () => RunManager.Instance.HasRunEnded);
         Expect(true, "the run ends when the last living player goes down, with ghosts around");
         await Seconds(3);
         Screenshot("game-over");
     }
+
+    // Only if CoopTrade is loaded too. By reflection, GhostMode doesn't depend on it.
+    private static async Task Trading()
+    {
+        var coopTrade = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(x => x.GetName().Name == "CoopTrade");
+        if (coopTrade == null)
+        {
+            Log("skipped: CoopTrade isn't loaded, trading not tested");
+            return;
+        }
+
+        Type Type(string name) => coopTrade.GetType($"CoopTrade.CoopTradeCode.{name}", true)!;
+        string? Problem(string method, params object[] args) =>
+            (string?)Type("Trade").GetMethod(method)!.Invoke(null, args);
+        void Send(string action, params object[] args) => RunManager.Instance.ActionQueueSynchronizer.RequestEnqueue(
+            (GameAction)Activator.CreateInstance(Type(action), args)!);
+
+        await As(_host, "potion BLOCK_POTION");
+        await Until("host has a potion", () => _host.Potions.Any(p => p is BlockPotion));
+        await Seconds(2);
+        var potion = _host.Potions.First(p => p is BlockPotion);
+        var slot = _host.PotionSlots.ToList().IndexOf(potion);
+        var (hostGold, aGold, bGold, energy) = (_host.Gold, _a.Gold, _b.Gold, _host.PlayerCombatState!.Energy);
+
+        Expect(Problem("GoldProblem", _host, _a, 10, 20) == "They are down", "no gold to a ghost");
+        Expect(Problem("GoldProblem", _a, _host, 10, 20) == "You are down", "no gold from a ghost");
+        Expect(Problem("EnergyProblem", _host, _a, 1, 0) == "They are down", "no energy to a ghost");
+        Expect(Problem("EnergyProblem", _a, _host, 1, 0) == "You are down", "no energy from a ghost");
+        Expect(Problem("PotionProblem", _a, potion, 0) == "Not while someone is down", "no potion to a ghost");
+
+        // The trades themselves, and one between living players to see that sending works at all.
+        await Seconds(2);
+        if (_me == _host)
+        {
+            Send("SendGoldAction", _host, _a.NetId, 10, 0, true);
+            Send("SendEnergyAction", _host, _a.NetId, 1, 0);
+            Send("SendGoldAction", _host, _b.NetId, 10, 0, true);
+        }
+        if (_me == _a)
+        {
+            Send("SendGoldAction", _a, _host.NetId, 10, 0, true);
+            Send("AcceptPotionAction", _a, _host.NetId, slot, potion.Id.Entry, 0, true);
+        }
+        await Until("the living trade", () => _b.Gold > bGold);
+        await Seconds(4);
+        Expect(_host.Gold == hostGold - 10 && _a.Gold == aGold && _host.PlayerCombatState.Energy == energy
+            && _host.Potions.Contains(potion) && !_a.Potions.Any(p => p is BlockPotion),
+            "trades with a ghost are cancelled, the one between living players went through");
+    }
+
+    private static IReadOnlyList<GhostCard> Hand(Player player) => GhostState.HandOf(player);
+
+    private static Creature Enemy() => CombatManager.Instance.DebugOnlyGetState()!.Enemies[0];
 
     private static int CombatRound() => CombatManager.Instance.DebugOnlyGetState()?.RoundNumber ?? 0;
 
@@ -196,20 +407,37 @@ public static class SelfTest
         button.CallReleaseLogic();
     }
 
-    // Goes through the targeting arrow, like clicking the card and then the ally.
-    private static async Task UseCard(Player ghost, Player ally)
+    private static Task UseCard<T>(Player ghost, Creature target) where T : GhostCard =>
+        UseCard(ghost, Hand(ghost).OfType<T>().First(), target);
+
+    // Picks the card up from the real hand and drops it on the target, as the mouse would.
+    private static async Task UseCard(Player ghost, GhostCard card, Creature target)
     {
-        _ = TaskHelper.RunSafely(GhostHandView.Aim(ghost, GhostState.HandOf(ghost)[0], new Vector2(960, 700)));
+        var hand = NCombatRoom.Instance!.Ui.Hand;
+        await Until($"{card.Id.Entry} in hand", () => hand.GetCardHolder(card) != null && !hand.InCardPlay);
+        hand.StartCardPlay((NHandCardHolder)hand.GetCardHolder(card)!, false);
         await Seconds(0.5);
-        NTargetManager.Instance.OnNodeHovered(NCombatRoom.Instance!.GetCreatureNode(ally.Creature)!);
-        await Seconds(0.5);
-        NTargetManager.Instance.FinishTargeting(false);
+        hand._currentCardPlay!.TryPlayCard(target);
+        if (NTargetManager.Instance.IsInSelection) NTargetManager.Instance.FinishTargeting(true);
+        await Until($"{card.Id.Entry} used", () => !Hand(ghost).Contains(card));
+        await Seconds(1);
+        if (hand.GetCardHolder(card) != null) throw new InvalidOperationException("a used card stayed on screen");
     }
 
-    // Same as typing it into the developer console: it runs in every game.
-    private static void Command(Player me, string command) =>
-        RunManager.Instance.ActionQueueSynchronizer.RequestEnqueue(
-            new ConsoleCmdGameAction(me, command, CombatManager.Instance.IsInProgress));
+    // The player's own window types the commands into the developer console, which runs them in every game.
+    private static async Task As(Player player, params string[] commands)
+    {
+        if (_me != player) return;
+
+        foreach (var command in commands)
+        {
+            RunManager.Instance.ActionQueueSynchronizer.RequestEnqueue(
+                new ConsoleCmdGameAction(player, command, CombatManager.Instance.IsInProgress));
+            await Seconds(0.7);
+        }
+    }
+
+    private static Task Wait() => Seconds(3);
 
     private static void Expect(bool condition, string what)
     {

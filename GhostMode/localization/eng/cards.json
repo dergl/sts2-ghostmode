@@ -1,4 +1,16 @@
 {
   "PALE_VEIL.title": "Pale Veil",
-  "PALE_VEIL.description": "Give an ally {Amount:diff()} [gold]Block[/gold]."
+  "PALE_VEIL.description": "Give an ally {Amount:diff()} [gold]Block[/gold].",
+  "LOOMING.title": "Looming",
+  "LOOMING.description": "Apply {Amount:diff()} [gold]Vulnerable[/gold] to an enemy.",
+  "COLD_GRASP.title": "Cold Grasp",
+  "COLD_GRASP.description": "Apply {Amount:diff()} [gold]Weak[/gold] to an enemy.",
+  "RATTLE_CHAINS.title": "Rattle Chains",
+  "RATTLE_CHAINS.description": "An enemy loses {Amount:diff()} [gold]Strength[/gold] this turn.",
+  "BLESSING.title": "Blessing",
+  "BLESSING.description": "Give an ally {Amount:diff()} [gold]Strength[/gold] and [gold]Dexterity[/gold].",
+  "WHISPER.title": "Whisper",
+  "WHISPER.description": "An ally draws {Cards:diff()} {Cards:plural:card|cards}.",
+  "LEND_SPIRIT.title": "Lend Spirit",
+  "LEND_SPIRIT.description": "Give an ally {Energy:energyIcons()}."
 }
