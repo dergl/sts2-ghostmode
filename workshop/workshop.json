@@ -1,0 +1,8 @@
+{
+  "title": "Ghost Mode - keep helping your team after you go down",
+  "visibility": "public",
+  "changeNote": "v0.1.0: first release. Everyone in the lobby needs this mod.",
+  "tags": ["Modifiers", "English"],
+  "dependencies": [],
+  "contentDescriptors": []
+}

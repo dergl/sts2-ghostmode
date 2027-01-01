@@ -1,0 +1,37 @@
+[b]Downed doesn't mean done.[/b] In co-op, a player who goes down stays in the fight as a ghost and helps the team with ghost cards.
+
+Everyone in the lobby needs this mod.
+
+[h2]As a ghost[/h2]
+[list]
+[*]You get random ghost cards: 3 in normal fights, 4 against elites, 5 against bosses.
+[*]Each card works once per fight and costs no energy. Play it like any other card.
+[*]Your turns start again with the turn after you went down. The team waits for your End Turn until your cards are used up.
+[*]Ghost cards don't count as card plays, so they don't trigger relics or enemy reactions.
+[/list]
+
+[h2]The price[/h2]
+Every card raises the risk of losing a random relic when you're revived: 25% for the first card in a turn, 50% more for a second, 75% more for a third. Starter and Ancient relics are safe. If you only have those, you lose 5 max HP instead.
+
+In the run's last boss fight there is no price, but you get one card per turn.
+
+[h2]The cards[/h2]
+Numbers are for act 1 / 2 / 3.
+[list]
+[*][b]Pale Veil:[/b] an ally gains 6 / 10 / 15 Block.
+[*][b]Looming:[/b] apply 1 / 2 / 2 Vulnerable to an enemy.
+[*][b]Cold Grasp:[/b] apply 1 / 2 / 2 Weak to an enemy.
+[*][b]Rattle Chains:[/b] an enemy loses 4 / 7 / 10 Strength this turn.
+[*][b]Blessing:[/b] an ally gains 1 / 2 / 2 Strength and Dexterity.
+[*][b]Heirloom:[/b] an ally gets a copy of a card from your deck.
+[*][b]Whisper[/b] (from act 2): an ally draws 1 / 2 cards.
+[*][b]Reclaim[/b] (from act 2): an ally takes back a card you pick from their discard pile.
+[*][b]Ancestral Wisdom[/b] (from act 2): upgrade all cards in an ally's hand.
+[*][b]Lend Spirit[/b] (act 3): an ally gains 1 energy.
+[*][b]Echo[/b] (act 3): an ally's next card this turn is played twice.
+[/list]
+
+[h2]Status[/h2]
+New and still in development: the numbers need balancing. So far it has been tested with several game windows on one PC, and not with a controller. Needs game version 0.115.0 or newer.
+
+Source code and bug reports: [url=https://github.com/dergl/sts2-ghostmode]github.com/dergl/sts2-ghostmode[/url]
